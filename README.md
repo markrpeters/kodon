@@ -209,6 +209,12 @@ matrix that is red everywhere says nothing, and a scope says what the rule
 set was meant to cover. The gaps are the work list. CI uploads the report as
 an artifact on every push.
 
+A sub-technique counts toward its parent when only the parent is in scope
+(a rule tagged T1098.001 covers T1098). The report also lists, under
+`tactic_mismatch`, any rule tactic that none of the rule's techniques has in
+the scope file; a test keeps that list empty, so a rule's tactic tags and the
+scope cannot tell two different stories.
+
 ## Design notes
 
 **Sigma ids without hyphens.** The data-hygiene scanner that gates every

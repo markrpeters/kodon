@@ -130,6 +130,10 @@ class CoverageReport(BaseModel):
     out_of_scope: dict[str, list[str]] = Field(
         description="techniques tagged by a rule but absent from the scope"
     )
+    tactic_mismatch: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="rule id -> tactics it tags that none of its in-scope techniques have",
+    )
 
     @property
     def gaps(self) -> list[TechniqueRef]:
