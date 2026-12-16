@@ -15,7 +15,7 @@ replay, a declared ATT&CK scope) and the CI that enforces it.
 Ten rules ship today, each built around a pattern the author has had to
 detect in practice. Each carries a must-hit and a must-not-hit
 sample set, an ATT&CK mapping, and a `do_not_alert_when` block that says when
-the rule should run as a hunt query rather than page as an alert. Status: 0.0.1, alpha, a personal project.
+the rule should run as a hunt query rather than page as an alert. Status: 0.0.2, alpha, a personal project.
 Requires Python 3.10 or newer; the test suite runs offline in about a second.
 
 ## 30-second demo
@@ -128,8 +128,10 @@ and each rule cites the ATT&CK page for its technique.
    written as 32 hex characters (see *Design notes* for why no hyphens).
    The loader refuses any other value.
 2. Fill the metadata contract. Besides the Sigma fields the loader requires
-   `status`, `level`, `date`, at least one `attack.tNNNN` tag and one
-   `attack.<tactic>` tag, a non-empty `falsepositives` list, and a `custom`
+   `status`, `level`, `date`, a `logsource` with a `product`, at least one
+   `attack.tNNNN` tag and one `attack.<tactic>` tag (one of the 14 ATT&CK
+   Enterprise tactics, spelled as Sigma spells them), a non-empty
+   `falsepositives` list, at least one entry in `references`, and a `custom`
    block:
 
    ```yaml
@@ -141,7 +143,11 @@ and each rule cites the ATT&CK page for its technique.
    ```
 
    `do_not_alert_when` is mandatory and is the most important field in the
-   file. A rule that cannot say when it should not fire is not finished.
+   file. A rule that cannot say when it should not fire is not finished; the
+   contract refuses anything shorter than 41 characters, so "never" does not
+   pass. Every one of these checks lives in `RuleMeta`
+   (`src/kodon/contracts.py`), so `kodon validate`, `pytest` and a downstream
+   consumer enforce the same contract.
 3. For a threshold rule, append a Sigma correlation document to the same file
    (`event_count` or `value_count`, with `group-by` and `timespan`). Give the
    base rule a `name` and reference it. Three of the shipped rules show this.

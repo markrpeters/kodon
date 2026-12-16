@@ -13,7 +13,7 @@ from kodon.coverage import coverage_report
 from kodon.loader import LoadedRule, load_rules
 from kodon.replay import replay
 
-__version__ = "0.0.1"
+__version__ = "0.0.2"
 
 __all__ = [
     "TARGETS",

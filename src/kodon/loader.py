@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+from pydantic import ValidationError
 from sigma.collection import SigmaCollection
 from sigma.correlations import SigmaCorrelationRule
 from sigma.rule import SigmaRule
@@ -81,17 +82,33 @@ def rule_files(rules_dir: Path | None = None) -> list[Path]:
 
 
 def _tags(rule: SigmaRule) -> tuple[list[str], list[str]]:
+    """Split attack.* tags into techniques (tNNNN) and tactics. Group (gNNNN)
+    and software (sNNNN) tags are valid Sigma but are neither, so they are
+    skipped. Whether a technique id or tactic name is real is RuleMeta's job."""
     techniques: list[str] = []
     tactics: list[str] = []
     for tag in rule.tags:
         if tag.namespace != "attack":
             continue
         name = tag.name
-        if name[:1] == "t" and name[1:].replace(".", "").isdigit():
+        head, rest = name[:1], name[1:]
+        if head in ("g", "s") and rest.isdigit():
+            continue
+        if head == "t" and rest[:1].isdigit():
             techniques.append(name.upper())
         else:
             tactics.append(name)
     return techniques, tactics
+
+
+def _contract_error(path: Path, exc: ValidationError) -> RuleContractError:
+    parts = []
+    for err in exc.errors():
+        loc = ".".join(str(x) for x in err["loc"])
+        got = err.get("input")
+        msg = f"{err['msg']} (got {got!r})" if isinstance(got, str) else err["msg"]
+        parts.append(f"{loc}: {msg}" if loc else msg)
+    return RuleContractError(f"{path}: " + "; ".join(parts))
 
 
 def load_rule(path: Path) -> LoadedRule:
@@ -140,10 +157,6 @@ def load_rule(path: Path) -> LoadedRule:
         raise RuleContractError(f"{path}: date is required")
 
     techniques, tactics = _tags(rule)
-    if not techniques:
-        raise RuleContractError(f"{path}: at least one attack.tNNNN tag is required")
-    if not tactics:
-        raise RuleContractError(f"{path}: at least one attack.<tactic> tag is required")
 
     custom = rule.custom_attributes.get("custom")
     if not isinstance(custom, dict):
@@ -151,10 +164,6 @@ def load_rule(path: Path) -> LoadedRule:
     missing = [k for k in REQUIRED_CUSTOM if k not in custom]
     if missing:
         raise RuleContractError(f"{path}: custom block missing {missing}")
-    if not str(custom["do_not_alert_when"]).strip():
-        raise RuleContractError(f"{path}: do_not_alert_when must not be empty")
-    if not rule.falsepositives:
-        raise RuleContractError(f"{path}: falsepositives must list at least one benign trigger")
 
     logsource = {
         k: v
@@ -165,23 +174,26 @@ def load_rule(path: Path) -> LoadedRule:
         )
         if v
     }
-    meta = RuleMeta(
-        rule_id=rule_id,
-        sigma_id=expected,
-        title=rule.title,
-        status=str(rule.status).lower(),
-        level=str(rule.level).lower(),
-        kind="correlation" if correlation is not None else "event",
-        logsource=logsource,
-        techniques=techniques,
-        tactics=tactics,
-        data_sources=[str(x) for x in custom["data_sources"]],
-        false_positives=[str(x) for x in rule.falsepositives],
-        do_not_alert_when=str(custom["do_not_alert_when"]).strip(),
-        detection_health=DetectionHealth.model_validate(custom["detection_health"]),
-        references=[str(r) for r in rule.references],
-        path=str(path),
-    )
+    try:
+        meta = RuleMeta(
+            rule_id=rule_id,
+            sigma_id=expected,
+            title=rule.title,
+            status=str(rule.status).lower(),
+            level=str(rule.level).lower(),
+            kind="correlation" if correlation is not None else "event",
+            logsource=logsource,
+            techniques=techniques,
+            tactics=tactics,
+            data_sources=[str(x) for x in custom["data_sources"]],
+            false_positives=[str(x) for x in rule.falsepositives],
+            do_not_alert_when=str(custom["do_not_alert_when"]).strip(),
+            detection_health=DetectionHealth.model_validate(custom["detection_health"]),
+            references=[str(r) for r in rule.references],
+            path=str(path),
+        )
+    except ValidationError as exc:
+        raise _contract_error(path, exc) from None
     return LoadedRule(meta=meta, rule=rule, correlation=correlation, collection=collection, path=path)
 
 

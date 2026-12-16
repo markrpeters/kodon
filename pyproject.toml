@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kodon"
-version = "0.0.1"
+version = "0.0.2"
 description = "Detection-as-code: Sigma rules compiled to Splunk SPL, Sentinel KQL and DuckDB SQL, replay-tested on synthetic telemetry."
 readme = "README.md"
 license = "Apache-2.0"

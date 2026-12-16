@@ -51,6 +51,8 @@ def _write(tmp_path: Path, text: str) -> Path:
     return p
 
 
+DNAW = "  do_not_alert_when: The broken fixture never alerts; it only exists so each test can break one field.\n"
+
 BASE = """
 title: Broken
 id: {id}
@@ -64,9 +66,10 @@ detection:
   condition: sel
 falsepositives: [none]
 level: low
+references: [https://attack.mitre.org/techniques/T1047/]
 custom:
   data_sources: [x]
-  do_not_alert_when: never
+  do_not_alert_when: The broken fixture never alerts; it only exists so each test can break one field.
   detection_health: {{added: 2026-09-18, last_reviewed: 2026-09-18, owner: Mark Peters}}
 """
 
@@ -79,7 +82,7 @@ def test_rejects_wrong_id(tmp_path: Path) -> None:
 
 def test_rejects_missing_do_not_alert_when(tmp_path: Path) -> None:
     good = expected_sigma_id("broken_rule")
-    p = _write(tmp_path, BASE.format(id=good).replace("  do_not_alert_when: never\n", ""))
+    p = _write(tmp_path, BASE.format(id=good).replace(DNAW, ""))
     with pytest.raises(RuleContractError, match="do_not_alert_when"):
         load_rule(p)
 
@@ -87,7 +90,7 @@ def test_rejects_missing_do_not_alert_when(tmp_path: Path) -> None:
 def test_rejects_missing_technique_tag(tmp_path: Path) -> None:
     good = expected_sigma_id("broken_rule")
     p = _write(tmp_path, BASE.format(id=good).replace("attack.t1047, ", ""))
-    with pytest.raises(RuleContractError, match="attack.tNNNN"):
+    with pytest.raises(RuleContractError, match="techniques"):
         load_rule(p)
 
 
@@ -98,3 +101,73 @@ def test_rejects_duplicate_rule_ids(tmp_path: Path) -> None:
         (tmp_path / d / "broken_rule.yml").write_text(BASE.format(id=good), encoding="utf-8")
     with pytest.raises(RuleContractError, match="duplicate"):
         load_rules(tmp_path)
+
+
+def _good(**replace: str) -> str:
+    text = BASE.format(id=expected_sigma_id("broken_rule"))
+    for old, new in replace.items():
+        assert old in text, old
+        text = text.replace(old, new)
+    return text
+
+
+def test_base_fixture_loads(tmp_path: Path) -> None:
+    load_rule(_write(tmp_path, _good()))
+
+
+def test_rejects_short_do_not_alert_when(tmp_path: Path) -> None:
+    p = _write(tmp_path, _good(**{DNAW: "  do_not_alert_when: never\n"}))
+    with pytest.raises(RuleContractError, match="do_not_alert_when"):
+        load_rule(p)
+
+
+@pytest.mark.parametrize("tag", ["attack.lateral_movement", "attack.credential_access", "attack.executoin"])
+def test_rejects_unknown_tactic(tmp_path: Path, tag: str) -> None:
+    p = _write(tmp_path, _good(**{"attack.execution": tag}))
+    with pytest.raises(RuleContractError, match="tactics"):
+        load_rule(p)
+
+
+@pytest.mark.parametrize("tag", ["attack.t12", "attack.t1.2.3", "attack.t10470"])
+def test_rejects_malformed_technique(tmp_path: Path, tag: str) -> None:
+    p = _write(tmp_path, _good(**{"attack.t1047": tag}))
+    with pytest.raises(RuleContractError, match="techniques"):
+        load_rule(p)
+
+
+@pytest.mark.parametrize("tag", ["attack.g0016", "attack.s0002"])
+def test_group_and_software_tags_are_not_tactics(tmp_path: Path, tag: str) -> None:
+    p = _write(tmp_path, _good(**{"attack.execution]": f"attack.execution, {tag}]"}))
+    meta = load_rule(p).meta
+    assert meta.tactics == ["execution"]
+    assert meta.techniques == ["T1047"]
+
+
+def test_rejects_group_tag_as_the_only_tactic(tmp_path: Path) -> None:
+    p = _write(tmp_path, _good(**{"attack.execution": "attack.g0016"}))
+    with pytest.raises(RuleContractError, match="tactics"):
+        load_rule(p)
+
+
+def test_rejects_missing_references(tmp_path: Path) -> None:
+    p = _write(tmp_path, _good(**{"references: [https://attack.mitre.org/techniques/T1047/]\n": ""}))
+    with pytest.raises(RuleContractError, match="references"):
+        load_rule(p)
+
+
+def test_rejects_missing_logsource_product(tmp_path: Path) -> None:
+    p = _write(tmp_path, _good(**{"{product: windows, category: process_creation}": "{category: process_creation}"}))
+    with pytest.raises(RuleContractError, match="product"):
+        load_rule(p)
+
+
+def test_rejects_empty_data_sources(tmp_path: Path) -> None:
+    p = _write(tmp_path, _good(**{"data_sources: [x]": "data_sources: []"}))
+    with pytest.raises(RuleContractError, match="data_sources"):
+        load_rule(p)
+
+
+def test_rejects_review_before_added(tmp_path: Path) -> None:
+    p = _write(tmp_path, _good(**{"last_reviewed: 2026-09-18": "last_reviewed: 2026-09-01"}))
+    with pytest.raises(RuleContractError, match="last_reviewed"):
+        load_rule(p)
