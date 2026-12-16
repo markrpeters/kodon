@@ -6,11 +6,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import duckdb
+import pytest
+
 from kodon.contracts import DetectionHit
+from kodon.loader import load_rule
 from kodon.replay import replay, replay_samples
 from kodon.synth import GENERATORS, SEED, write_samples
 
-SAMPLES = Path(__file__).resolve().parent / "samples"
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLES = ROOT / "tests" / "samples"
 
 
 def test_must_hit_and_must_miss(loaded) -> None:
@@ -60,3 +65,17 @@ def test_samples_use_documentation_ranges_only(rules) -> None:
             for m in ip.finditer((SAMPLES / lr.rule_id / name).read_text()):
                 prefix = ".".join(m.groups()[:3])
                 assert prefix in {"192.0.2", "198.51.100", "203.0.113"}, f"{lr.rule_id}: {m.group()}"
+
+
+def test_field_from_another_logsource_fails_replay(tmp_path: Path) -> None:
+    """The field map is scoped per logsource, so a field name that belongs to
+    another source stays unmapped and replay fails on the missing column
+    instead of quietly matching the shared canonical one."""
+    original, wrong_source = "    - actor.alternateId\n", "    - UserId\n"  # M365 name, Okta rule
+    rule_id = "mfa_success_multi_country_window"
+    text = (ROOT / "rules" / "identity" / f"{rule_id}.yml").read_text(encoding="utf-8")
+    assert original in text
+    p = tmp_path / f"{rule_id}.yml"
+    p.write_text(text.replace(original, wrong_source), encoding="utf-8")
+    with pytest.raises(duckdb.Error, match="not found|does not have a column"):
+        replay_samples(load_rule(p), SAMPLES)
